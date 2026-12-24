@@ -5,7 +5,7 @@ import Testing
 @Suite("SudoersRuleBuilder")
 struct SudoersRuleBuilderTests {
     @Test("Accepts safe POSIX usernames", arguments: [
-        "yangruijun",
+        "alice",
         "john.doe",
         "user_01",
         "Mac-User.2026_a",
@@ -40,23 +40,23 @@ struct SudoersRuleBuilderTests {
 
     @Test("Generates exact scoped sudoers rule without wildcards")
     func sudoersRuleLineFormat() throws {
-        let line = try SudoersRuleBuilder.sudoersRuleLine(for: "yangruijun")
+        let line = try SudoersRuleBuilder.sudoersRuleLine(for: "alice")
         #expect(
-            line == "yangruijun ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1"
+            line == "alice ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1"
         )
         #expect(!line.contains("*"))
     }
 
     @Test("Generates sudoers file content ending with newline")
     func sudoersFileContentHasTrailingNewline() throws {
-        let content = try SudoersRuleBuilder.sudoersFileContent(for: "yangruijun")
+        let content = try SudoersRuleBuilder.sudoersFileContent(for: "alice")
         #expect(content.hasSuffix("\n"))
-        #expect(content.contains("yangruijun ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1\n"))
+        #expect(content.contains("alice ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1\n"))
     }
 
     @Test("Generates safe visudo-validated install script and valid POSIX sh syntax")
     func installScriptStructureAndSyntax() throws {
-        let script = try SudoersRuleBuilder.installSudoersShellScript(for: "yangruijun")
+        let script = try SudoersRuleBuilder.installSudoersShellScript(for: "alice")
         #expect(script.contains("/usr/bin/mktemp"))
         #expect(script.contains("trap cleanup EXIT"))
         #expect(script.contains("/usr/sbin/visudo -cf \"$tmp_file\""))

@@ -6,47 +6,105 @@ APP_NAME="LidSleepToggle"
 BUNDLE_ID="com.movever.LidSleepToggle"
 DISPLAY_NAME="合盖不睡眠"
 VERSION="1.0.0"
-BUILD_NUMBER="1"
 
+if [[ "$(/usr/sbin/sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" == "1" ]]; then
+    DEFAULT_ARCH="arm64"
+else
+    DEFAULT_ARCH="x86_64"
+fi
+
+ARCH="$DEFAULT_ARCH"
 INSTALL_APP=false
-for arg in "$@"; do
-    case "$arg" in
-        --install)
-            INSTALL_APP=true
-            ;;
-        -h|--help)
-            cat <<'USAGE'
-Usage: ./scripts/build-app.sh [--install]
+
+usage() {
+    cat <<USAGE
+Usage: ./scripts/build-app.sh [options]
 
 Builds a release macOS .app bundle at dist/LidSleepToggle.app and ad-hoc signs it.
+
 Options:
-  --install   Copy dist/LidSleepToggle.app into /Applications/LidSleepToggle.app
+  --arch <arch>        Target architecture: arm64, x86_64, or universal
+                       (default: host native, currently ${DEFAULT_ARCH})
+  --version <semver>   App version for CFBundleShortVersionString and CFBundleVersion
+                       (default: 1.0.0)
+  --install            Copy dist/LidSleepToggle.app into /Applications/LidSleepToggle.app
+  -h, --help           Show this help message
 USAGE
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --arch)
+            if [[ $# -lt 2 ]]; then
+                echo "Error: --arch requires a value (arm64|x86_64|universal)" >&2
+                exit 1
+            fi
+            ARCH="$2"
+            shift 2
+            ;;
+        --arch=*)
+            ARCH="${1#--arch=}"
+            shift
+            ;;
+        --version)
+            if [[ $# -lt 2 ]]; then
+                echo "Error: --version requires a semver value (e.g. 1.0.0)" >&2
+                exit 1
+            fi
+            VERSION="$2"
+            shift 2
+            ;;
+        --version=*)
+            VERSION="${1#--version=}"
+            shift
+            ;;
+        --install)
+            INSTALL_APP=true
+            shift
+            ;;
+        -h|--help)
+            usage
             exit 0
             ;;
         *)
-            echo "Unknown option: $arg" >&2
+            echo "Unknown option: $1" >&2
+            usage >&2
             exit 1
             ;;
     esac
 done
 
-cd "$ROOT_DIR"
+case "$ARCH" in
+    arm64|x86_64|universal)
+        ;;
+    *)
+        echo "Error: invalid --arch '${ARCH}'. Expected arm64, x86_64, or universal." >&2
+        exit 1
+        ;;
+esac
 
-SWIFT_ARCH_ARGS=()
-if [[ "$(/usr/sbin/sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" == "1" ]]; then
-    SWIFT_ARCH_ARGS=(--arch arm64)
-fi
-
-echo "==> Building release binary with SwiftPM..."
-swift build -c release "${SWIFT_ARCH_ARGS[@]}"
-
-BIN_DIR="$(swift build -c release "${SWIFT_ARCH_ARGS[@]}" --show-bin-path)"
-BINARY_PATH="${BIN_DIR}/${APP_NAME}"
-if [[ ! -x "$BINARY_PATH" ]]; then
-    echo "Error: built binary not found at $BINARY_PATH" >&2
+VERSION="${VERSION#v}"
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+    echo "Error: invalid --version '${VERSION}'. Expected semantic version like 1.0.0." >&2
     exit 1
 fi
+
+cd "$ROOT_DIR"
+
+build_single_arch() {
+    local target_arch="$1"
+    echo "==> Building release binary with SwiftPM (${target_arch})..." >&2
+    swift build -c release --arch "$target_arch" >&2
+
+    local bin_dir
+    bin_dir="$(swift build -c release --arch "$target_arch" --show-bin-path)"
+    local bin_path="${bin_dir}/${APP_NAME}"
+    if [[ ! -x "$bin_path" ]]; then
+        echo "Error: built binary not found at ${bin_path}" >&2
+        exit 1
+    fi
+    printf '%s\n' "$bin_path"
+}
 
 DIST_DIR="${ROOT_DIR}/dist"
 APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
@@ -57,7 +115,15 @@ RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
-cp "$BINARY_PATH" "${MACOS_DIR}/${APP_NAME}"
+if [[ "$ARCH" == "universal" ]]; then
+    ARM64_BIN="$(build_single_arch arm64)"
+    X86_64_BIN="$(build_single_arch x86_64)"
+    echo "==> Combining arm64 and x86_64 binaries with lipo..."
+    /usr/bin/lipo -create -output "${MACOS_DIR}/${APP_NAME}" "$ARM64_BIN" "$X86_64_BIN"
+else
+    SINGLE_BIN="$(build_single_arch "$ARCH")"
+    cp "$SINGLE_BIN" "${MACOS_DIR}/${APP_NAME}"
+fi
 chmod +x "${MACOS_DIR}/${APP_NAME}"
 
 ICON_PLIST_ENTRY=""
@@ -97,7 +163,7 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
     <key>CFBundleShortVersionString</key>
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>${BUILD_NUMBER}</string>
+    <string>${VERSION}</string>
 ${ICON_PLIST_ENTRY}
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
@@ -113,7 +179,7 @@ echo "==> Ad-hoc signing ${APP_BUNDLE}..."
 /usr/bin/codesign --force --deep --sign - "$APP_BUNDLE"
 /usr/bin/codesign --verify --deep --strict "$APP_BUNDLE"
 
-echo "==> Built successfully: ${APP_BUNDLE}"
+echo "==> Built successfully: ${APP_BUNDLE} (version ${VERSION}, arch ${ARCH})"
 
 if [[ "$INSTALL_APP" == true ]]; then
     TARGET_APP="/Applications/${APP_NAME}.app"

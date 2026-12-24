@@ -50,7 +50,7 @@ struct LidSleepServiceTests {
     """
 
     private static let sudoListWithRule = """
-    User yangruijun may run the following commands on MacBook:
+    User alice may run the following commands on MacBook:
         (ALL) ALL
         (root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1
     """
@@ -188,7 +188,7 @@ struct LidSleepServiceTests {
         let service = LidSleepService(
             runner: runner,
             fileChecker: MockFileChecker(existingPaths: [SudoersRuleBuilder.sudoersFilePath]),
-            usernameProvider: { "yangruijun" }
+            usernameProvider: { "alice" }
         )
         let status = try await service.installPasswordlessAuth()
         #expect(status == PasswordlessAuthStatus(isConfigured: true, sudoersFileExists: true))
@@ -208,7 +208,7 @@ struct LidSleepServiceTests {
         let service = LidSleepService(
             runner: runner,
             fileChecker: MockFileChecker(existingPaths: []),
-            usernameProvider: { "yangruijun" }
+            usernameProvider: { "alice" }
         )
         let status = try await service.removePasswordlessAuth()
         #expect(status == PasswordlessAuthStatus(isConfigured: false, sudoersFileExists: false))
@@ -227,7 +227,7 @@ struct LidSleepServiceTests {
                 if invocation.arguments == ["-n", "-l"] {
                     return ProcessOutput(
                         exitCode: 0,
-                        stdout: "User yangruijun may run the following commands on MacBook:\n    (ALL) ALL\n",
+                        stdout: "User alice may run the following commands on MacBook:\n    (ALL) ALL\n",
                         stderr: ""
                     )
                 }
@@ -252,7 +252,7 @@ struct LidSleepServiceTests {
         let service = LidSleepService(
             runner: runner,
             fileChecker: MockFileChecker(existingPaths: [SudoersRuleBuilder.sudoersFilePath]),
-            usernameProvider: { "yangruijun" }
+            usernameProvider: { "alice" }
         )
 
         await #expect(throws: LidSleepError.self) {
